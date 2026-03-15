@@ -1,6 +1,5 @@
-
 import { GoogleGenAI, Type } from "@google/genai";
-import { SlideContent } from '../types';
+import { SlideContent, TemplateLayout } from '../types';
 
 if (!process.env.API_KEY) {
     throw new Error("API_KEY environment variable is not set.");
@@ -15,33 +14,48 @@ const slideSchema = {
         properties: {
             title: {
                 type: Type.STRING,
-                description: "The main title of the slide. Should be concise and engaging."
+                description: "The main title of the slide."
             },
             points: {
                 type: Type.ARRAY,
                 items: {
                     type: Type.STRING
                 },
-                description: "An array of bullet points for the slide content. Each point should be a short, informative sentence."
+                description: "Bullet points for the slide content. Fit them based on the layout's placeholder count."
+            },
+            layoutId: {
+                type: Type.STRING,
+                description: "The ID of the chosen layout."
             }
         },
-        required: ["title", "points"]
+        required: ["title", "points", "layoutId"]
     }
 };
 
-export const generateSlidesContent = async (topic: string): Promise<SlideContent[]> => {
+export const generateSlidesContent = async (topic: string, layouts: TemplateLayout[] = []): Promise<SlideContent[]> => {
     try {
-//         const prompt = `Create a presentation about "${topic}". The presentation should include a title slide and at least 5 informative content slides.
-// For the title slide, create a catchy title and use the 'points' array for a single subtitle or presenter credit.
-// For content slides, provide a clear title and 3-5 concise bullet points.
-// Ensure the entire response is a JSON object matching the provided schema, with no additional text or markdown formatting.`;
-        const prompt = `Create a presentation about "${topic}". The presentation should include a title slide and at least 10 to 15 informative content slides. The presentation should be like a story telling with structure of problem, solution, and lesson learned, vision and a call to action.
-For the title slide, create a catchy title and use the 'points' array for a single subtitle or presenter credit.
-For content slides, provide a clear title and 3-5 concise bullet points.
-Ensure the entire response is a JSON object matching the provided schema, with no additional text or markdown formatting.`;
+        const layoutPrompt = layouts.length > 0 
+            ? `Available layouts in the template:
+${layouts.map(l => `- Name: ${l.name}, ID: ${l.layoutId}, Boxes: ${l.placeholderCount}`).join('\n')}
+
+Please choose the most appropriate layout ID for each slide based on the content complexity. If a slide hash 4 points, choose a layout with at least 4 placeholders if available.`
+            : "Use standard slide structures.";
+
+        const prompt = `Create a professional presentation about "${topic}". 
+The presentation should include a title slide and approximately 10-12 informative slides following a storytelling structure (Problem, Solution, Lessons Learned, Vision, Call to Action).
+
+${layoutPrompt}
+
+For each slide, provide:
+1. A concise title.
+2. A list of bullet points (points).
+3. The chosen 'layoutId' from the list provided above.
+
+Ensure the response is valid JSON matching the schema.`;
+
 
         const response = await ai.models.generateContent({
-            model: "gemini-2.5-pro",
+            model: "gemini-3-pro-preview",
             contents: prompt,
             config: {
                 responseMimeType: "application/json",
@@ -52,13 +66,9 @@ Ensure the entire response is a JSON object matching the provided schema, with n
         const jsonText = response.text.trim();
         const slides: SlideContent[] = JSON.parse(jsonText);
         
-        if (!Array.isArray(slides) || slides.length === 0) {
-            throw new Error("Invalid response format from API.");
-        }
-
         return slides;
     } catch (error) {
         console.error("Error generating slides:", error);
-        throw new Error("Failed to generate slide content from the AI model.");
+        throw new Error("Failed to generate slide content.");
     }
 };

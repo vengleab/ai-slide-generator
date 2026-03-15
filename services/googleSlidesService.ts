@@ -1,20 +1,18 @@
-import { SlideContent } from '../types';
+import { SlideContent, TemplateLayout } from '../types';
 
 const GOOGLE_API_KEY = import.meta.env.VITE_GOOGLE_API_KEY as string | undefined;
 const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined;
 
-const DISCOVERY_DOCS = ["https://slides.googleapis.com/$discovery/rest?version=v1"];
-const SCOPES = "https://www.googleapis.com/auth/presentations";
+const DISCOVERY_DOCS = [
+    "https://slides.googleapis.com/$discovery/rest?version=v1",
+    "https://www.googleapis.com/discovery/v1/apis/drive/v3/rest"
+];
+const SCOPES = "https://www.googleapis.com/auth/presentations https://www.googleapis.com/auth/drive";
 
 let tokenClient: any;
 
-// Do not log secrets
-
-
 export const initGapiClient = (callback: () => void) => {
-    // Fix: Cannot find name 'gapi'.
     window.gapi.load('client', async () => {
-        // Fix: Cannot find name 'gapi'.
         await window.gapi.client.init({
             apiKey: GOOGLE_API_KEY,
             discoveryDocs: DISCOVERY_DOCS,
@@ -24,9 +22,8 @@ export const initGapiClient = (callback: () => void) => {
 };
 
 export const initTokenClient = (callback: (tokenResponse: any) => void) => {
-    // Fix: Cannot find name 'google'.
     if (!GOOGLE_CLIENT_ID) {
-        console.error('Missing GOOGLE_CLIENT_ID. Set VITE_GOOGLE_CLIENT_ID in .env.local');
+        console.error('Missing GOOGLE_CLIENT_ID.');
         return;
     }
     tokenClient = window.google.accounts.oauth2.initTokenClient({
@@ -36,123 +33,153 @@ export const initTokenClient = (callback: (tokenResponse: any) => void) => {
     });
 };
 
-export const isTokenClientInitialized = (): boolean => {
-    return !!tokenClient;
-};
+export const isTokenClientInitialized = (): boolean => !!tokenClient;
 
 export const requestAccessToken = () => {
     if (tokenClient) {
         tokenClient.requestAccessToken({ prompt: 'consent' });
-    } else {
-        console.error("Token client not initialized.");
     }
 };
 
 export const revokeAccessToken = () => {
-    // Fix: Cannot find name 'gapi'.
     const token = window.gapi.client.getToken();
     if (token) {
-        // Fix: Cannot find name 'google'.
         window.google.accounts.oauth2.revoke(token.access_token, () => {
-            // Fix: Cannot find name 'gapi'.
             window.gapi.client.setToken(null);
         });
     }
 };
 
-const createSlideRequests = (slides: SlideContent[]) => {
-    const requests = [];
-
-    // Title Slide
-    const titleSlide = slides[0];
-    const titleSlideObjectId = `title_slide_${Date.now()}`;
-    const titleObjectId = `title_object_${Date.now()}`;
-    const subtitleOrBodyObjectId = `subtitle_or_body_object_${Date.now()}`;
-    
-    requests.push({
-        createSlide: {
-            objectId: titleSlideObjectId,
-            // Use a valid predefined layout and matching placeholders
-            slideLayoutReference: { predefinedLayout: 'TITLE_AND_BODY' },
-            placeholderIdMappings: [
-                { layoutPlaceholder: { type: 'TITLE' }, objectId: titleObjectId },
-                { layoutPlaceholder: { type: 'BODY' }, objectId: subtitleOrBodyObjectId },
-            ],
-        },
-    });
-    requests.push({ insertText: { objectId: titleObjectId, text: titleSlide.title } });
-    if (titleSlide.points[0]) {
-        requests.push({ insertText: { objectId: subtitleOrBodyObjectId, text: titleSlide.points[0] } });
-    }
-
-    // Content Slides
-    slides.slice(1).forEach((slide, index) => {
-        const slideObjectId = `content_slide_${index}_${Date.now()}`;
-        const titleId = `content_title_${index}_${Date.now()}`;
-        const bodyId = `content_body_${index}_${Date.now()}`;
-        
-        requests.push({
-            createSlide: {
-                objectId: slideObjectId,
-                slideLayoutReference: { predefinedLayout: 'TITLE_AND_BODY' },
-                placeholderIdMappings: [
-                    { layoutPlaceholder: { type: 'TITLE' }, objectId: titleId },
-                    { layoutPlaceholder: { type: 'BODY' }, objectId: bodyId },
-                ],
-            },
-        });
-        requests.push({ insertText: { objectId: titleId, text: slide.title } });
-        requests.push({ insertText: { objectId: bodyId, text: slide.points.join('\n') } });
-        requests.push({
-            createParagraphBullets: {
-                objectId: bodyId,
-                textRange: { type: 'ALL' },
-                bulletPreset: 'BULLET_DISC_CIRCLE_SQUARE'
-            }
-        });
-    });
-
-    return requests;
+const generateUniqueId = (prefix: string) => {
+    return `${prefix}${Math.random().toString(36).substring(2, 11)}${Date.now()}`;
 };
 
-
-export const createPresentation = async (slides: SlideContent[]): Promise<{ presentationId: string; presentationUrl: string } | null> => {
-    if (!slides || slides.length === 0) {
-        throw new Error("No slides content provided.");
-    }
+export const getTemplateMetadata = async (templateId: string): Promise<TemplateLayout[]> => {
+    const response = await window.gapi.client.slides.presentations.get({
+        presentationId: templateId.trim(),
+    });
     
-    if (GOOGLE_API_KEY === 'YOUR_GOOGLE_API_KEY') {
-        throw new Error("Cannot create presentation: Google API Key is a placeholder. Please configure it in your environment.");
-    }
+    const layouts = response.result.layouts || [];
+    return layouts.map((l: any) => {
+        const placeholders = l.pageElements?.filter((el: any) => el.shape?.placeholder) || [];
+        return {
+            layoutId: l.objectId,
+            name: l.layoutProperties?.displayName || l.layoutProperties?.name || l.objectId,
+            placeholderCount: placeholders.length
+        };
+    });
+};
 
+const buildCreateSlideRequests = (slides: SlideContent[], templateLayouts: any[]): { slideId: string; slide: SlideContent; layout: any }[] => {
+    return slides.map((slide) => {
+        const slideId = generateUniqueId('slide');
+        let layout = templateLayouts.find(l => l.objectId === slide.layoutId);
+        if (!layout) {
+            layout = templateLayouts.find(l => l.layoutProperties?.name?.toUpperCase().includes('BODY')) || templateLayouts[0];
+        }
+        return { slideId, slide, layout };
+    });
+};
+
+export const createPresentation = async (slides: SlideContent[], templateId?: string): Promise<{ presentationId: string; presentationUrl: string } | null> => {
     try {
-        // Fix: Cannot find name 'gapi'.
-        const presentation = await window.gapi.client.slides.presentations.create({
-            title: slides[0].title || 'AI Generated Presentation',
-        });
+        let presentationId: string;
+        let templateLayouts: any[] = [];
+        const cleanTemplateId = templateId?.trim() || '';
 
-        const presentationId = presentation.result.presentationId;
-        if (!presentationId) {
-            throw new Error("Failed to create presentation.");
+        if (cleanTemplateId) {
+            const templateMetadata = await window.gapi.client.slides.presentations.get({
+                presentationId: cleanTemplateId,
+            });
+            templateLayouts = templateMetadata.result.layouts;
+
+            const copyResponse = await window.gapi.client.drive.files.copy({
+                fileId: cleanTemplateId,
+                resource: {
+                    name: (slides[0].title || 'AI Presentation') + ' (Generated)',
+                },
+            });
+            presentationId = copyResponse.result.id;
+        } else {
+            const presentation = await window.gapi.client.slides.presentations.create({
+                title: slides[0].title || 'AI Generated Presentation',
+            });
+            presentationId = presentation.result.presentationId;
+            const newMeta = await window.gapi.client.slides.presentations.get({ presentationId });
+            templateLayouts = newMeta.result.layouts;
         }
 
-        const requests = createSlideRequests(slides);
-        
-        // The first slide is created by default, so we need to delete it.
-        const defaultSlideId = presentation.result.slides[0].objectId;
-        requests.unshift({ deleteObject: { objectId: defaultSlideId } });
+        // ── PASS 1: Delete old slides and create new blank slides with the correct layout ──
+        const slideMap = buildCreateSlideRequests(slides, templateLayouts);
 
-        // Fix: Cannot find name 'gapi'.
-        await window.gapi.client.slides.presentations.batchUpdate({
-            presentationId,
-            requests,
+        const pass1: any[] = [];
+
+        // Delete all existing slides first
+        const current = await window.gapi.client.slides.presentations.get({ presentationId });
+        current.result.slides?.forEach((s: any) => {
+            pass1.push({ deleteObject: { objectId: s.objectId } });
         });
-        
-        const presentationUrl = `https://docs.google.com/presentation/d/${presentationId}/edit`;
-        return { presentationId, presentationUrl };
 
-    } catch (error) {
-        console.error('Error creating presentation:', error);
-        throw new Error("An error occurred while communicating with the Google Slides API.");
+        // Create new slides
+        slideMap.forEach(({ slideId, layout }) => {
+            pass1.push({
+                createSlide: {
+                    objectId: slideId,
+                    slideLayoutReference: { layoutId: layout.objectId },
+                }
+            });
+        });
+
+        await window.gapi.client.slides.presentations.batchUpdate({ presentationId, requests: pass1 });
+
+        // ── PASS 2: Fetch newly created slides, read actual placeholder IDs, then insert text ──
+        const updatedPresentation = await window.gapi.client.slides.presentations.get({ presentationId });
+        const createdSlides: any[] = updatedPresentation.result.slides;
+
+        const pass2: any[] = [];
+
+        slideMap.forEach(({ slideId, slide }, idx) => {
+            const createdSlide = createdSlides.find((s: any) => s.objectId === slideId);
+            if (!createdSlide) return;
+
+            // Sort placeholder elements top-to-bottom, left-to-right
+            const placeholders: any[] = (createdSlide.pageElements || [])
+                .filter((el: any) => el.shape?.placeholder)
+                .map((el: any) => ({
+                    objectId: el.objectId,
+                    type: el.shape.placeholder.type,
+                    top: el.transform?.translateY || 0,
+                    left: el.transform?.translateX || 0,
+                }))
+                .sort((a: any, b: any) => a.top - b.top || a.left - b.left);
+
+            if (placeholders.length === 0) return;
+
+            // First placeholder → Title
+            pass2.push({ insertText: { objectId: placeholders[0].objectId, text: slide.title } });
+
+            // Remaining placeholders → Points
+            const rest = placeholders.slice(1);
+            if (rest.length === 1) {
+                pass2.push({ insertText: { objectId: rest[0].objectId, text: slide.points.join('\n') } });
+            } else if (rest.length > 1) {
+                // Distribute one point per box
+                slide.points.slice(0, rest.length).forEach((point, pIdx) => {
+                    pass2.push({ insertText: { objectId: rest[pIdx].objectId, text: point } });
+                });
+            }
+        });
+
+        if (pass2.length > 0) {
+            await window.gapi.client.slides.presentations.batchUpdate({ presentationId, requests: pass2 });
+        }
+
+        return {
+            presentationId,
+            presentationUrl: `https://docs.google.com/presentation/d/${presentationId}/edit`
+        };
+    } catch (error: any) {
+        console.error('Detailed Google API Error:', error);
+        throw new Error(error?.result?.error?.message || error?.message || "Export failed.");
     }
 };

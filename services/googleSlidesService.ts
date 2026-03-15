@@ -61,11 +61,24 @@ export const getTemplateMetadata = async (templateId: string): Promise<TemplateL
     
     const layouts = response.result.layouts || [];
     return layouts.map((l: any) => {
-        const placeholders = l.pageElements?.filter((el: any) => el.shape?.placeholder) || [];
+        const rawPlaceholders: any[] = l.pageElements?.filter((el: any) => el.shape?.placeholder) || [];
+        // Sort top-to-bottom, left-to-right to get a predictable order
+        rawPlaceholders.sort((a: any, b: any) => {
+            const aY = a.transform?.translateY ?? 0;
+            const bY = b.transform?.translateY ?? 0;
+            const aX = a.transform?.translateX ?? 0;
+            const bX = b.transform?.translateX ?? 0;
+            return aY !== bY ? aY - bY : aX - bX;
+        });
+        const placeholders = rawPlaceholders.map((el: any) => ({
+            type: el.shape.placeholder.type as string,    // TITLE, BODY, SUBTITLE, CENTERED_TEXT, OBJECT, etc.
+            index: el.shape.placeholder.index ?? 0,
+        }));
         return {
             layoutId: l.objectId,
             name: l.layoutProperties?.displayName || l.layoutProperties?.name || l.objectId,
-            placeholderCount: placeholders.length
+            placeholderCount: placeholders.length,
+            placeholders,
         };
     });
 };

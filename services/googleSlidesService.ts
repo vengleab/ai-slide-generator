@@ -2,6 +2,8 @@ import { SlideContent, TemplateLayout } from '../types';
 
 const GOOGLE_API_KEY = import.meta.env.VITE_GOOGLE_API_KEY as string | undefined;
 const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined;
+/** Optional: set this env var to the Drive folder ID where preview files should land */
+const DUMMY_FOLDER_ID = import.meta.env.VITE_DUMMY_FOLDER_ID as string | undefined;
 
 const DISCOVERY_DOCS = [
     "https://slides.googleapis.com/$discovery/rest?version=v1",
@@ -94,35 +96,112 @@ const buildCreateSlideRequests = (slides: SlideContent[], templateLayouts: any[]
     });
 };
 
-export const createPresentation = async (slides: SlideContent[], templateId?: string): Promise<{ presentationId: string; presentationUrl: string } | null> => {
+// ─────────────────────────────────────────────────────────────────────────────
+// Export options
+// ─────────────────────────────────────────────────────────────────────────────
+export interface ExportOptions {
+    /**
+     * Browser session ID (from sessionService).
+     * When provided, the exported file will be named `slide_preview_<sessionId>`
+     * so re-exports always land on the same filename.
+     */
+    sessionId?: string;
+    /**
+     * Google Drive folder ID to export into (overrides VITE_DUMMY_FOLDER_ID).
+     * The folder should already be shared publicly so the embed iframe works
+     * without the viewer being signed in.
+     */
+    dummyFolderId?: string;
+    /**
+     * Presentation ID from the previous export for this session.
+     * If provided, it will be silently deleted before creating the new one.
+     */
+    existingPreviewId?: string;
+}
+
+export interface ExportResult {
+    presentationId: string;
+    presentationUrl: string;
+    /** URL for embedding in an <iframe> on your site */
+    embedUrl: string;
+}
+
+export const createPresentation = async (
+    slides: SlideContent[],
+    templateId?: string,
+    options?: ExportOptions,
+): Promise<ExportResult | null> => {
     try {
         let presentationId: string;
         let templateLayouts: any[] = [];
         const cleanTemplateId = templateId?.trim() || '';
 
+        // Resolve session-aware naming & target folder
+        const sessionId = options?.sessionId;
+        const fileName = sessionId
+            ? `slide_preview_${sessionId}`
+            : (slides[0].title || 'AI Presentation') + ' (Generated)';
+        const targetFolder = options?.dummyFolderId || DUMMY_FOLDER_ID || '';
+
+        // ── Step 1: Create/copy presentation (optionally into dummy folder) ──
         if (cleanTemplateId) {
             const templateMetadata = await window.gapi.client.slides.presentations.get({
                 presentationId: cleanTemplateId,
             });
             templateLayouts = templateMetadata.result.layouts;
 
+            const copyResource: Record<string, any> = { name: fileName };
+            if (targetFolder) copyResource.parents = [targetFolder];
+
             const copyResponse = await window.gapi.client.drive.files.copy({
                 fileId: cleanTemplateId,
-                resource: {
-                    name: (slides[0].title || 'AI Presentation') + ' (Generated)',
-                },
+                resource: copyResource,
             });
             presentationId = copyResponse.result.id;
         } else {
             const presentation = await window.gapi.client.slides.presentations.create({
-                title: slides[0].title || 'AI Generated Presentation',
+                title: fileName,
             });
             presentationId = presentation.result.presentationId;
             const newMeta = await window.gapi.client.slides.presentations.get({ presentationId });
             templateLayouts = newMeta.result.layouts;
+
+            if (targetFolder) {
+                // Move from root into the dummy folder
+                await window.gapi.client.drive.files.update({
+                    fileId: presentationId,
+                    addParents: targetFolder,
+                    removeParents: 'root',
+                    resource: {},
+                });
+            }
         }
 
-        // ── PASS 1: Delete old slides and create new blank slides with the correct layout ──
+        // ── Step 2: Silently delete the previous preview file for this session ──
+        if (options?.existingPreviewId) {
+            try {
+                await window.gapi.client.drive.files.delete({
+                    fileId: options.existingPreviewId,
+                });
+            } catch (e) {
+                // File may have already been deleted by the user — not fatal
+                console.warn('[session] Could not delete old preview file:', e);
+            }
+        }
+
+        // ── Step 3: Make the file publicly readable (for iframe embed) ──
+        if (targetFolder) {
+            try {
+                await window.gapi.client.drive.permissions.create({
+                    fileId: presentationId,
+                    resource: { type: 'anyone', role: 'reader' },
+                });
+            } catch (e) {
+                console.warn('[session] Could not set public read permission:', e);
+            }
+        }
+
+        // ── Pass 1: Delete old slides, create new blank slides ──────────────
         const slideMap = buildCreateSlideRequests(slides, templateLayouts);
 
         const pass1: any[] = [];
@@ -151,11 +230,10 @@ export const createPresentation = async (slides: SlideContent[], templateId?: st
 
         const pass2: any[] = [];
 
-        slideMap.forEach(({ slideId, slide }, idx) => {
+        slideMap.forEach(({ slideId, slide }) => {
             const createdSlide = createdSlides.find((s: any) => s.objectId === slideId);
             if (!createdSlide) return;
 
-            // Sort placeholder elements top-to-bottom, left-to-right
             const placeholders: any[] = (createdSlide.pageElements || [])
                 .filter((el: any) => el.shape?.placeholder)
                 .map((el: any) => ({
@@ -187,9 +265,12 @@ export const createPresentation = async (slides: SlideContent[], templateId?: st
             await window.gapi.client.slides.presentations.batchUpdate({ presentationId, requests: pass2 });
         }
 
+        const embedUrl = `https://docs.google.com/presentation/d/${presentationId}/embed?start=false&loop=false&rm=minimal&slide=id.p`;
+
         return {
             presentationId,
-            presentationUrl: `https://docs.google.com/presentation/d/${presentationId}/edit`
+            presentationUrl: `https://docs.google.com/presentation/d/${presentationId}/edit`,
+            embedUrl,
         };
     } catch (error: any) {
         console.error('Detailed Google API Error:', error);

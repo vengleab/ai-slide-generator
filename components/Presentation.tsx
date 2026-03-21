@@ -2,10 +2,16 @@ import React, { useState, useEffect } from 'react';
 import { SlideContent } from '../types';
 import Slide from './Slide';
 
+interface ExportResult {
+    presentationId: string;
+    presentationUrl: string;
+    embedUrl: string;
+}
+
 interface PresentationProps {
   slides: SlideContent[];
   onReset: () => void;
-  onExport: (slides: SlideContent[]) => Promise<{ presentationId: string; presentationUrl: string } | null>;
+  onExport: (slides: SlideContent[]) => Promise<ExportResult | null>;
   isSignedIn: boolean;
 }
 
@@ -13,8 +19,9 @@ const Presentation: React.FC<PresentationProps> = ({ slides, onReset, onExport, 
   const [currentSlideIndex, setCurrentSlideIndex] = useState(0);
   const [isTransitioning, setIsTransitioning] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
-  const [exportUrl, setExportUrl] = useState<string | null>(null);
+  const [exportResult, setExportResult] = useState<ExportResult | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<'preview' | 'embed'>('preview');
 
   const totalSlides = slides.length;
   const currentSlide = slides[currentSlideIndex];
@@ -29,122 +36,200 @@ const Presentation: React.FC<PresentationProps> = ({ slides, onReset, onExport, 
   };
 
   const handleNext = () => {
-    if (currentSlideIndex < totalSlides - 1) {
-      changeSlide(currentSlideIndex + 1);
-    }
+    if (currentSlideIndex < totalSlides - 1) changeSlide(currentSlideIndex + 1);
   };
 
   const handlePrev = () => {
-    if (currentSlideIndex > 0) {
-      changeSlide(currentSlideIndex - 1);
-    }
+    if (currentSlideIndex > 0) changeSlide(currentSlideIndex - 1);
   };
   
   const handleExportClick = async () => {
-      if (!isSignedIn) return;
-      setIsExporting(true);
-      setExportUrl(null);
-      setExportError(null);
-      try {
-          const result = await onExport(slides);
-          if (result) {
-              setExportUrl(result.presentationUrl);
-          } else {
-              throw new Error("Export failed to return a URL.");
-          }
-      } catch (err: any) {
-          setExportError(`Failed to export: ${err.message || 'Please try again.'}`);
-          console.error(err);
-      } finally {
-          setIsExporting(false);
+    if (!isSignedIn) return;
+    setIsExporting(true);
+    setExportError(null);
+    try {
+      const result = await onExport(slides);
+      if (result) {
+        setExportResult(result);
+        setViewMode('embed');
+      } else {
+        throw new Error("Export failed to return a result.");
       }
+    } catch (err: any) {
+      setExportError(`Failed to export: ${err.message || 'Please try again.'}`);
+      console.error(err);
+    } finally {
+      setIsExporting(false);
+    }
   };
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowRight') {
-        handleNext();
-      } else if (e.key === 'ArrowLeft') {
-        handlePrev();
-      }
+      if (viewMode !== 'preview') return;
+      if (e.key === 'ArrowRight') handleNext();
+      else if (e.key === 'ArrowLeft') handlePrev();
     };
-
     window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-    };
+    return () => window.removeEventListener('keydown', handleKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentSlideIndex, isTransitioning]);
+  }, [currentSlideIndex, isTransitioning, viewMode]);
 
   return (
-    <div className="w-full h-full flex flex-col items-center justify-center">
-      <div className="w-full max-w-4xl aspect-[16/9] mb-4 relative">
-        <div key={currentSlideIndex} className="slide-container w-full h-full">
+    <div className="w-full h-full flex flex-col items-center justify-center gap-4">
+
+      {/* ── View toggle tabs (only shown after a successful export) ── */}
+      {exportResult && (
+        <div className="flex items-center bg-slate-800/60 backdrop-blur rounded-full p-1 border border-slate-700/50 gap-1">
+          <button
+            onClick={() => setViewMode('preview')}
+            className={`px-5 py-1.5 rounded-full text-sm font-semibold transition-all ${
+              viewMode === 'preview'
+                ? 'bg-sky-500 text-white shadow-lg shadow-sky-500/30'
+                : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            ✦ AI Preview
+          </button>
+          <button
+            onClick={() => setViewMode('embed')}
+            className={`px-5 py-1.5 rounded-full text-sm font-semibold transition-all ${
+              viewMode === 'embed'
+                ? 'bg-sky-500 text-white shadow-lg shadow-sky-500/30'
+                : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            <span className="flex items-center gap-1.5">
+              <SlideIcon />
+              Google Slides
+            </span>
+          </button>
+        </div>
+      )}
+
+      {/* ── Main viewer area ── */}
+      <div className="w-full max-w-4xl aspect-[16/9] relative rounded-2xl overflow-hidden shadow-2xl shadow-black/40 border border-slate-700/40">
+        {viewMode === 'embed' && exportResult ? (
+          /* Live Google Slides embed */
+          <iframe
+            key={exportResult.presentationId}
+            src={exportResult.embedUrl}
+            className="w-full h-full border-0"
+            allowFullScreen
+            title="Google Slides Preview"
+            loading="lazy"
+          />
+        ) : (
+          /* Custom AI preview */
+          <div key={currentSlideIndex} className="slide-container w-full h-full">
             <Slide slide={currentSlide} />
+          </div>
+        )}
+
+        {/* Re-export badge shown in embed mode */}
+        {viewMode === 'embed' && exportResult && (
+          <div className="absolute top-3 right-3 flex items-center gap-2">
+            <span className="text-[10px] text-slate-400 bg-slate-900/70 backdrop-blur px-2 py-0.5 rounded-full border border-slate-700/50">
+              Live via Google Slides
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* ── Controls bar ── */}
+      <div className="flex items-center justify-between w-full max-w-4xl">
+        {/* Left: Start Over */}
+        <button
+          onClick={onReset}
+          className="text-slate-400 hover:text-white text-sm transition-colors"
+        >
+          Start Over
+        </button>
+
+        {/* Centre: slide navigation (only in preview mode) */}
+        {viewMode === 'preview' && (
+          <div className="flex items-center gap-4">
+            <button
+              onClick={handlePrev}
+              disabled={currentSlideIndex === 0 || isTransitioning}
+              className="p-2 rounded-full bg-slate-800/50 hover:bg-slate-700/70 disabled:opacity-30 disabled:cursor-not-allowed transition-all"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+              </svg>
+            </button>
+            <span className="text-slate-400 text-sm font-medium tabular-nums">
+              {currentSlideIndex + 1} / {totalSlides}
+            </span>
+            <button
+              onClick={handleNext}
+              disabled={currentSlideIndex === totalSlides - 1 || isTransitioning}
+              className="p-2 rounded-full bg-slate-800/50 hover:bg-slate-700/70 disabled:opacity-30 disabled:cursor-not-allowed transition-all"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+              </svg>
+            </button>
+          </div>
+        )}
+
+        {/* Centre placeholder in embed mode to keep layout balanced */}
+        {viewMode === 'embed' && exportResult && (
+          <a
+            href={exportResult.presentationUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-sm text-sky-400 hover:text-sky-300 underline underline-offset-2 transition-colors"
+          >
+            Open in Slides ↗
+          </a>
+        )}
+
+        {/* Right: Export button */}
+        <div className="flex flex-col items-end gap-1">
+          <button
+            onClick={handleExportClick}
+            disabled={!isSignedIn || isExporting}
+            className={`font-bold py-2 px-5 rounded-xl transition-all duration-300 shadow-lg text-sm ${
+              isExporting
+                ? 'bg-slate-700 text-slate-400 cursor-not-allowed'
+                : exportResult
+                ? 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-500/20'
+                : 'bg-amber-500 hover:bg-amber-400 text-white shadow-amber-500/20'
+            } disabled:bg-slate-700 disabled:text-slate-500 disabled:cursor-not-allowed`}
+            title={!isSignedIn ? 'Please sign in to export' : exportResult ? 'Re-export (will replace the preview file)' : 'Export to Google Slides'}
+          >
+            {isExporting
+              ? 'Exporting…'
+              : exportResult
+              ? '↻ Re-export'
+              : 'Export to Google Slides'}
+          </button>
+          {exportResult && (
+            <span className="text-[11px] text-slate-500">
+              Re-export will update the same file
+            </span>
+          )}
         </div>
       </div>
 
-      <div className="flex items-center justify-between w-full max-w-4xl">
-        <button
-            onClick={onReset}
-            className="text-slate-400 hover:text-white transition-colors"
-        >
-            Start Over
-        </button>
-        <div className="flex items-center gap-4">
-          <button
-            onClick={handlePrev}
-            disabled={currentSlideIndex === 0 || isTransitioning}
-            className="p-2 rounded-full bg-slate-800/50 hover:bg-slate-700/70 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
-          >
-            <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-            </svg>
-          </button>
-          <span className="text-slate-400 font-medium">
-            {currentSlideIndex + 1} / {totalSlides}
-          </span>
-          <button
-            onClick={handleNext}
-            disabled={currentSlideIndex === totalSlides - 1 || isTransitioning}
-            className="p-2 rounded-full bg-slate-800/50 hover:bg-slate-700/70 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
-          >
-            <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-            </svg>
-          </button>
-        </div>
-        <div className="w-48 text-right">
-            <button
-                onClick={handleExportClick}
-                disabled={!isSignedIn || isExporting}
-                className="bg-amber-500 text-white font-bold py-2 px-4 rounded-lg hover:bg-amber-600 disabled:bg-slate-600 disabled:cursor-not-allowed transition-colors duration-300 shadow-lg"
-                title={!isSignedIn ? 'Please sign in to export' : 'Export to Google Slides'}
-            >
-                {isExporting ? 'Exporting...' : 'Export to Google Slides'}
-            </button>
-        </div>
-      </div>
-       {exportUrl && (
-          <div className="mt-4 p-4 bg-green-900/50 border border-green-700 rounded-lg text-center w-full max-w-4xl">
-              <p className="text-green-300">
-                  Successfully created presentation!{' '}
-                  <a href={exportUrl} target="_blank" rel="noopener noreferrer" className="font-bold underline hover:text-green-200">
-                      Open in Google Slides
-                  </a>.
-              </p>
-              <p className="text-sm text-slate-400 mt-1">
-                  From Google Slides, you can go to File &gt; Download &gt; Microsoft PowerPoint (.pptx).
-              </p>
-          </div>
-      )}
+      {/* ── Error banner ── */}
       {exportError && (
-          <div className="mt-4 p-4 bg-red-900/50 border border-red-700 rounded-lg text-center w-full max-w-4xl">
-              <p className="text-red-300">{exportError}</p>
-          </div>
+        <div className="mt-2 p-4 bg-red-900/40 border border-red-700/60 rounded-xl text-center w-full max-w-4xl">
+          <p className="text-red-300 text-sm">{exportError}</p>
+        </div>
       )}
     </div>
   );
 };
+
+// Small Google-Slides-style icon
+const SlideIcon = () => (
+  <svg viewBox="0 0 20 20" className="w-3.5 h-3.5 fill-current" xmlns="http://www.w3.org/2000/svg">
+    <rect x="2" y="4" width="16" height="12" rx="1.5" className="opacity-20" />
+    <rect x="2" y="4" width="16" height="12" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
+    <rect x="5" y="7" width="10" height="1.5" rx="0.75" />
+    <rect x="5" y="10" width="7" height="1.5" rx="0.75" />
+  </svg>
+);
 
 export default Presentation;

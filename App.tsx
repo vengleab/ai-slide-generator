@@ -2,6 +2,7 @@ import React, { useState, useCallback, useEffect } from 'react';
 import { SlideContent } from './types';
 import { generateSlidesContent } from './services/geminiService';
 import * as googleSlidesService from './services/googleSlidesService';
+import { getOrCreateSessionId, getStoredPreviewId, storePreviewId, clearStoredPreviewId } from './services/sessionService';
 import TopicForm from './components/TopicForm';
 import Presentation from './components/Presentation';
 
@@ -81,13 +82,27 @@ const App: React.FC = () => {
     setIsLoading(false);
     setTemplateId('');
     setCurrentTopic('');
+    // Don't clear the preview ID — the next export in this session
+    // will override the same file on Drive.
   };
   
   const handleExport = async (slidesToExport: SlideContent[]) => {
     if (!isSignedIn) {
       throw new Error("You must be signed in to export.");
     }
-    return await googleSlidesService.createPresentation(slidesToExport, templateId);
+    const sessionId = getOrCreateSessionId();
+    const existingPreviewId = getStoredPreviewId() ?? undefined;
+
+    const result = await googleSlidesService.createPresentation(slidesToExport, templateId, {
+      sessionId,
+      existingPreviewId,
+    });
+
+    if (result?.presentationId) {
+      storePreviewId(result.presentationId);
+    }
+
+    return result;
   };
 
   return (

@@ -1,7 +1,11 @@
 {
-  "buildCommand": "pnpm build",
-  "outputDirectory": "dist",
+  "version": 2,
   "builds": [
+    {
+      "src": "package.json",
+      "use": "@vercel/static-build",
+      "config": { "distDir": "dist" }
+    },
     {
       "src": "src/server/index.ts",
       "use": "@vercel/node"
@@ -14,7 +18,7 @@
     },
     {
       "src": "/(.*)",
-      "dest": "/index.html"
+      "dest": "/$1"
     }
   ]
 }

@@ -1,4 +1,4 @@
-import { SlideContent, TemplateLayout } from '../types';
+import { SlideContent, TemplateLayout, PresentationResult } from '@/src/shared/types';
 
 const GOOGLE_API_KEY = import.meta.env.VITE_GOOGLE_API_KEY as string | undefined;
 const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined;
@@ -73,7 +73,7 @@ export const getTemplateMetadata = async (templateId: string): Promise<TemplateL
             return aY !== bY ? aY - bY : aX - bX;
         });
         const placeholders = rawPlaceholders.map((el: any) => ({
-            type: el.shape.placeholder.type as string,    // TITLE, BODY, SUBTITLE, CENTERED_TEXT, OBJECT, etc.
+            type: el.shape.placeholder.type as string,
             index: el.shape.placeholder.index ?? 0,
         }));
         return {
@@ -123,13 +123,6 @@ export interface ExportOptions {
      * Defaults to the first slide's title.
      */
     title?: string;
-}
-
-export interface PresentationResult {
-    presentationId: string;
-    presentationUrl: string;
-    /** URL for embedding in an <iframe> on your site */
-    embedUrl: string;
 }
 
 const populateSlides = async (

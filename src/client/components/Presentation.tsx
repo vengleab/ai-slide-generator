@@ -1,12 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { SlideContent } from '../types';
+import { SlideContent, PresentationResult } from '@/src/shared/types';
 import Slide from './Slide';
-
-interface PresentationResult {
-    presentationId: string;
-    presentationUrl: string;
-    embedUrl: string;
-}
 
 interface PresentationProps {
   slides: SlideContent[];
@@ -134,7 +128,6 @@ const Presentation: React.FC<PresentationProps> = ({ slides, onReset, onExport, 
       {/* ── Main viewer area ── */}
       <div className="w-full max-w-4xl aspect-[16/9] relative rounded-2xl overflow-hidden shadow-2xl shadow-black/40 border border-slate-700/40">
         {viewMode === 'exported' && exportResult ? (
-          /* Live Google Slides embed of exported file */
           <iframe
             key={exportResult.presentationId}
             src={exportResult.embedUrl}
@@ -144,7 +137,6 @@ const Presentation: React.FC<PresentationProps> = ({ slides, onReset, onExport, 
             loading="lazy"
           />
         ) : viewMode === 'google' && initialPreviewResult ? (
-          /* Live Google Slides embed of generated preview */
           <iframe
             key={initialPreviewResult.presentationId}
             src={initialPreviewResult.embedUrl}
@@ -154,13 +146,11 @@ const Presentation: React.FC<PresentationProps> = ({ slides, onReset, onExport, 
             loading="lazy"
           />
         ) : (
-          /* Custom AI preview */
           <div key={currentSlideIndex} className="slide-container w-full h-full">
             <Slide slide={currentSlide} />
           </div>
         )}
 
-        {/* Badge shown in google preview mode */}
         {viewMode === 'google' && initialPreviewResult && (
           <div className="absolute top-3 right-3 flex items-center gap-2">
             <span className="text-[10px] text-slate-400 bg-slate-900/70 backdrop-blur px-2 py-0.5 rounded-full border border-slate-700/50">
@@ -169,7 +159,6 @@ const Presentation: React.FC<PresentationProps> = ({ slides, onReset, onExport, 
           </div>
         )}
 
-        {/* Badge shown in exported mode */}
         {viewMode === 'exported' && exportResult && (
           <div className="absolute top-3 right-3 flex items-center gap-2">
             <span className="text-[10px] text-slate-400 bg-slate-900/70 backdrop-blur px-2 py-0.5 rounded-full border border-slate-700/50">
@@ -181,7 +170,6 @@ const Presentation: React.FC<PresentationProps> = ({ slides, onReset, onExport, 
 
       {/* ── Controls bar ── */}
       <div className="flex items-center justify-between w-full max-w-4xl">
-        {/* Left: Start Over */}
         <button
           onClick={onReset}
           className="text-slate-400 hover:text-white text-sm transition-colors"
@@ -189,7 +177,6 @@ const Presentation: React.FC<PresentationProps> = ({ slides, onReset, onExport, 
           Start Over
         </button>
 
-        {/* Centre: slide navigation (only in AI preview mode) */}
         {viewMode === 'preview' && (
           <div className="flex items-center gap-4">
             <button
@@ -216,7 +203,6 @@ const Presentation: React.FC<PresentationProps> = ({ slides, onReset, onExport, 
           </div>
         )}
 
-        {/* Centre: open link for Google Slides modes */}
         {viewMode === 'google' && initialPreviewResult && (
           <a
             href={initialPreviewResult.presentationUrl}
@@ -238,7 +224,6 @@ const Presentation: React.FC<PresentationProps> = ({ slides, onReset, onExport, 
           </a>
         )}
 
-        {/* Right: Export button */}
         <div className="flex flex-col items-end gap-1">
           <button
             onClick={handleExportClick}
@@ -264,14 +249,12 @@ const Presentation: React.FC<PresentationProps> = ({ slides, onReset, onExport, 
         </div>
       </div>
 
-      {/* ── Export error banner ── */}
       {exportError && (
         <div className="mt-2 p-4 bg-red-900/40 border border-red-700/60 rounded-xl text-center w-full max-w-4xl">
           <p className="text-red-300 text-sm">{exportError}</p>
         </div>
       )}
 
-      {/* ── Google Slides preview error banner ── */}
       {previewError && !initialPreviewResult && (
         <div className="mt-2 p-3 bg-amber-900/30 border border-amber-700/50 rounded-xl w-full max-w-4xl flex items-start gap-3">
           <svg className="w-4 h-4 text-amber-400 mt-0.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -286,7 +269,6 @@ const Presentation: React.FC<PresentationProps> = ({ slides, onReset, onExport, 
   );
 };
 
-// Small Google-Slides-style icon
 const SlideIcon = () => (
   <svg viewBox="0 0 20 20" className="w-3.5 h-3.5 fill-current" xmlns="http://www.w3.org/2000/svg">
     <rect x="2" y="4" width="16" height="12" rx="1.5" className="opacity-20" />

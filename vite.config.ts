@@ -19,6 +19,9 @@ export default defineConfig(({ mode }) => {
       resolve: {
         alias: {
           '@': path.resolve(__dirname, '.'),
+          '@shared': path.resolve(__dirname, 'src/shared'),
+          '@client': path.resolve(__dirname, 'src/client'),
+          '@server': path.resolve(__dirname, 'src/server'),
         }
       }
     };

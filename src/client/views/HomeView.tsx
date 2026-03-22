@@ -1,18 +1,12 @@
 import React, { useState, useCallback, useEffect } from 'react';
-import { SlideContent } from './types';
-import { generateSlidesContent } from './services/geminiService';
-import * as googleSlidesService from './services/googleSlidesService';
-import { getOrCreateSessionId, getStoredPreviewId, storePreviewId, clearStoredPreviewId } from './services/sessionService';
-import TopicForm from './components/TopicForm';
-import Presentation from './components/Presentation';
+import { SlideContent, PresentationResult } from '@/src/shared/types';
+import { generateSlidesContent } from '@/src/client/features/geminiService';
+import * as googleSlidesService from '@/src/client/features/googleSlidesService';
+import { getOrCreateSessionId, getStoredPreviewId, storePreviewId } from '@/src/client/features/sessionService';
+import TopicForm from '@/src/client/components/TopicForm';
+import Presentation from '@/src/client/components/Presentation';
 
-interface PresentationResult {
-  presentationId: string;
-  presentationUrl: string;
-  embedUrl: string;
-}
-
-const App: React.FC = () => {
+const HomeView: React.FC = () => {
   const [slides, setSlides] = useState<SlideContent[] | null>(null);
   const [templateId, setTemplateId] = useState<string>('');
   const [currentTopic, setCurrentTopic] = useState<string>('');
@@ -83,7 +77,6 @@ const App: React.FC = () => {
       const generatedSlides = await generateSlidesContent(topic, layouts);
       setSlides(generatedSlides);
 
-      // Immediately create a preview in Google Drive
       const sessionId = getOrCreateSessionId();
       const existingPreviewId = getStoredPreviewId() ?? undefined;
       
@@ -118,8 +111,6 @@ const App: React.FC = () => {
     setTemplateId('');
     setCurrentTopic('');
     setPreviewResult(null);
-    // Don't clear the preview ID — the next generation in this session
-    // will override the same preview file on Drive.
   };
   
   const handleExport = async (slidesToExport: SlideContent[]) => {
@@ -127,7 +118,6 @@ const App: React.FC = () => {
       throw new Error("You must be signed in to export.");
     }
 
-    // Export creates a NEW file in the user's Drive (not the preview file)
     const result = await googleSlidesService.exportToGoogleDrive(slidesToExport, templateId, {
       title: currentTopic ? `${currentTopic} (AI Generated)` : undefined,
     });
@@ -222,4 +212,4 @@ const App: React.FC = () => {
   );
 };
 
-export default App;
+export default HomeView;

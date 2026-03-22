@@ -16,6 +16,13 @@ export interface SlideContent {
   layoutId: string; // always present; empty string means "no template"
 }
 
+export interface PresentationResult {
+  presentationId: string;
+  presentationUrl: string;
+  /** URL for embedding in an <iframe> on your site */
+  embedUrl: string;
+}
+
 declare global {
   interface Window {
     gapi: any;

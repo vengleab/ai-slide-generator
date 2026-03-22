@@ -1,6 +1,4 @@
 /**
- * sessionService.ts
- *
  * Manages a persistent, anonymous session ID stored in localStorage.
  * The session ID is used to name the "live preview" Google Slides file
  * so that every re-export from this browser silently replaces the same file.

@@ -1,4 +1,3 @@
-
 import React, { useState } from 'react';
 
 interface TopicFormProps {
@@ -111,7 +110,7 @@ const TopicForm: React.FC<TopicFormProps> = ({ onGenerate, compact, initialTopic
             </div>
             
             <div className="flex flex-col gap-2">
-              <label htmlFor="topic" className="text-sm font-semibold text-slate-300">
+              <label htmlFor="topic-input" className="text-sm font-semibold text-slate-300">
                 Core Topic
               </label>
               <input
@@ -126,11 +125,11 @@ const TopicForm: React.FC<TopicFormProps> = ({ onGenerate, compact, initialTopic
         </div>
 
         <div className="flex flex-col gap-2">
-          <label htmlFor="topic" className="text-sm font-semibold text-slate-300">
+          <label htmlFor="topic-details" className="text-sm font-semibold text-slate-300">
             Additional Context & Details
           </label>
           <textarea
-            id="topic"
+            id="topic-details"
             value={topic}
             onChange={(e) => setTopic(e.target.value)}
             placeholder="Paste your notes, rough ideas, or specific points you want to cover..."

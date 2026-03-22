@@ -1,6 +1,5 @@
-
 import React from 'react';
-import { SlideContent } from '../types';
+import { SlideContent } from '@/src/shared/types';
 
 interface SlideProps {
   slide: SlideContent;

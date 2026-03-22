@@ -1,23 +1,6 @@
-import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { GoogleGenAI, Type } from '@google/genai';
-
-interface PlaceholderInfo {
-  type: string;
-  index: number;
-}
-
-interface TemplateLayout {
-  layoutId: string;
-  name: string;
-  placeholderCount: number;
-  placeholders: PlaceholderInfo[];
-}
-
-interface SlideContent {
-  title: string;
-  points: string[];
-  layoutId: string;
-}
+import type { TemplateLayout, SlideContent } from '../../shared/types';
+import { config } from '../config';
 
 const buildSlideSchema = (layouts: TemplateLayout[]) => {
   const layoutIdProperty =
@@ -81,28 +64,15 @@ Layout selection rules:
 4. Never invent a layoutId — only use IDs from the list above.`;
 };
 
-export default async function handler(req: VercelRequest, res: VercelResponse) {
-  if (req.method !== 'POST') {
-    return res.status(405).json({ error: 'Method not allowed' });
-  }
+export const generateSlides = async (
+  topic: string,
+  layouts: TemplateLayout[] = []
+): Promise<SlideContent[]> => {
+  const ai = new GoogleGenAI({ apiKey: config.geminiApiKey });
+  const layoutPrompt = buildLayoutPrompt(layouts);
+  const schema = buildSlideSchema(layouts);
 
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
-    return res.status(500).json({ error: 'Server misconfiguration: GEMINI_API_KEY is not set.' });
-  }
-
-  const { topic, layouts = [] }: { topic: string; layouts: TemplateLayout[] } = req.body;
-
-  if (!topic || typeof topic !== 'string') {
-    return res.status(400).json({ error: 'Missing or invalid "topic" in request body.' });
-  }
-
-  try {
-    const ai = new GoogleGenAI({ apiKey });
-    const layoutPrompt = buildLayoutPrompt(layouts);
-    const schema = buildSlideSchema(layouts);
-
-    const prompt = `Create a professional presentation about "${topic}".
+  const prompt = `Create a professional presentation about "${topic}".
 The presentation should include a title slide and approximately 10-12 informative slides following a storytelling structure:
 (Cover → Problem → Why It Matters → Solution → Key Features → Lessons Learned → Data/Results → Vision → Call to Action → Q&A).
 
@@ -115,26 +85,19 @@ For each slide provide:
 
 Keep bullet points crisp — each under 12 words. Ensure the JSON is valid and matches the response schema exactly.`;
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-3-pro-preview',
-      contents: prompt,
-      config: {
-        responseMimeType: 'application/json',
-        responseSchema: schema,
-      },
-    });
+  const response = await ai.models.generateContent({
+    model: 'gemini-3-pro-preview',
+    contents: prompt,
+    config: {
+      responseMimeType: 'application/json',
+      responseSchema: schema,
+    },
+  });
 
-    const jsonText = response.text.trim();
-    const slides: SlideContent[] = JSON.parse(jsonText);
+  const slides: SlideContent[] = JSON.parse(response.text.trim());
 
-    const sanitized = slides.map((s) => ({
-      ...s,
-      layoutId: s.layoutId ?? '',
-    }));
-
-    return res.status(200).json({ slides: sanitized });
-  } catch (error) {
-    console.error('[generate-slides] Error:', error);
-    return res.status(500).json({ error: 'Failed to generate slide content.' });
-  }
-}
+  return slides.map((s) => ({
+    ...s,
+    layoutId: s.layoutId ?? '',
+  }));
+};

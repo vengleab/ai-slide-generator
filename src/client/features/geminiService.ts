@@ -1,4 +1,4 @@
-import { SlideContent, TemplateLayout } from '../types';
+import { SlideContent, TemplateLayout } from '@/src/shared/types';
 
 export const generateSlidesContent = async (
   topic: string,

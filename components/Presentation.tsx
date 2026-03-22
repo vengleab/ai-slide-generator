@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { SlideContent } from '../types';
 import Slide from './Slide';
 
-interface ExportResult {
+interface PresentationResult {
     presentationId: string;
     presentationUrl: string;
     embedUrl: string;
@@ -11,20 +11,28 @@ interface ExportResult {
 interface PresentationProps {
   slides: SlideContent[];
   onReset: () => void;
-  onExport: (slides: SlideContent[]) => Promise<ExportResult | null>;
+  onExport: (slides: SlideContent[]) => Promise<PresentationResult | null>;
   isSignedIn: boolean;
+  previewResult?: PresentationResult | null;
+  previewError?: string | null;
 }
 
-const Presentation: React.FC<PresentationProps> = ({ slides, onReset, onExport, isSignedIn }) => {
+const Presentation: React.FC<PresentationProps> = ({ slides, onReset, onExport, isSignedIn, previewResult: initialPreviewResult, previewError }) => {
   const [currentSlideIndex, setCurrentSlideIndex] = useState(0);
   const [isTransitioning, setIsTransitioning] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
-  const [exportResult, setExportResult] = useState<ExportResult | null>(null);
+  const [exportResult, setExportResult] = useState<PresentationResult | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<'preview' | 'embed'>('preview');
+  const [viewMode, setViewMode] = useState<'preview' | 'google' | 'exported'>('preview');
 
   const totalSlides = slides.length;
   const currentSlide = slides[currentSlideIndex];
+
+  useEffect(() => {
+    if (initialPreviewResult) {
+      setViewMode('google');
+    }
+  }, [initialPreviewResult]);
 
   const changeSlide = (newIndex: number) => {
     if (isTransitioning) return;
@@ -51,7 +59,7 @@ const Presentation: React.FC<PresentationProps> = ({ slides, onReset, onExport, 
       const result = await onExport(slides);
       if (result) {
         setExportResult(result);
-        setViewMode('embed');
+        setViewMode('exported');
       } else {
         throw new Error("Export failed to return a result.");
       }
@@ -77,8 +85,8 @@ const Presentation: React.FC<PresentationProps> = ({ slides, onReset, onExport, 
   return (
     <div className="w-full h-full flex flex-col items-center justify-center gap-4">
 
-      {/* ── View toggle tabs (only shown after a successful export) ── */}
-      {exportResult && (
+      {/* ── View toggle tabs ── */}
+      {(initialPreviewResult || exportResult) && (
         <div className="flex items-center bg-slate-800/60 backdrop-blur rounded-full p-1 border border-slate-700/50 gap-1">
           <button
             onClick={() => setViewMode('preview')}
@@ -90,29 +98,56 @@ const Presentation: React.FC<PresentationProps> = ({ slides, onReset, onExport, 
           >
             ✦ AI Preview
           </button>
-          <button
-            onClick={() => setViewMode('embed')}
-            className={`px-5 py-1.5 rounded-full text-sm font-semibold transition-all ${
-              viewMode === 'embed'
-                ? 'bg-sky-500 text-white shadow-lg shadow-sky-500/30'
-                : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            <span className="flex items-center gap-1.5">
-              <SlideIcon />
-              Google Slides
-            </span>
-          </button>
+          {initialPreviewResult && (
+            <button
+              onClick={() => setViewMode('google')}
+              className={`px-5 py-1.5 rounded-full text-sm font-semibold transition-all ${
+                viewMode === 'google'
+                  ? 'bg-sky-500 text-white shadow-lg shadow-sky-500/30'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <span className="flex items-center gap-1.5">
+                <SlideIcon />
+                Google Slides Preview
+              </span>
+            </button>
+          )}
+          {exportResult && (
+            <button
+              onClick={() => setViewMode('exported')}
+              className={`px-5 py-1.5 rounded-full text-sm font-semibold transition-all ${
+                viewMode === 'exported'
+                  ? 'bg-sky-500 text-white shadow-lg shadow-sky-500/30'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <span className="flex items-center gap-1.5">
+                <SlideIcon />
+                Exported File
+              </span>
+            </button>
+          )}
         </div>
       )}
 
       {/* ── Main viewer area ── */}
       <div className="w-full max-w-4xl aspect-[16/9] relative rounded-2xl overflow-hidden shadow-2xl shadow-black/40 border border-slate-700/40">
-        {viewMode === 'embed' && exportResult ? (
-          /* Live Google Slides embed */
+        {viewMode === 'exported' && exportResult ? (
+          /* Live Google Slides embed of exported file */
           <iframe
             key={exportResult.presentationId}
             src={exportResult.embedUrl}
+            className="w-full h-full border-0"
+            allowFullScreen
+            title="Exported Google Slides"
+            loading="lazy"
+          />
+        ) : viewMode === 'google' && initialPreviewResult ? (
+          /* Live Google Slides embed of generated preview */
+          <iframe
+            key={initialPreviewResult.presentationId}
+            src={initialPreviewResult.embedUrl}
             className="w-full h-full border-0"
             allowFullScreen
             title="Google Slides Preview"
@@ -125,11 +160,20 @@ const Presentation: React.FC<PresentationProps> = ({ slides, onReset, onExport, 
           </div>
         )}
 
-        {/* Re-export badge shown in embed mode */}
-        {viewMode === 'embed' && exportResult && (
+        {/* Badge shown in google preview mode */}
+        {viewMode === 'google' && initialPreviewResult && (
           <div className="absolute top-3 right-3 flex items-center gap-2">
             <span className="text-[10px] text-slate-400 bg-slate-900/70 backdrop-blur px-2 py-0.5 rounded-full border border-slate-700/50">
-              Live via Google Slides
+              Google Slides Preview
+            </span>
+          </div>
+        )}
+
+        {/* Badge shown in exported mode */}
+        {viewMode === 'exported' && exportResult && (
+          <div className="absolute top-3 right-3 flex items-center gap-2">
+            <span className="text-[10px] text-slate-400 bg-slate-900/70 backdrop-blur px-2 py-0.5 rounded-full border border-slate-700/50">
+              Your Exported File
             </span>
           </div>
         )}
@@ -145,7 +189,7 @@ const Presentation: React.FC<PresentationProps> = ({ slides, onReset, onExport, 
           Start Over
         </button>
 
-        {/* Centre: slide navigation (only in preview mode) */}
+        {/* Centre: slide navigation (only in AI preview mode) */}
         {viewMode === 'preview' && (
           <div className="flex items-center gap-4">
             <button
@@ -172,8 +216,18 @@ const Presentation: React.FC<PresentationProps> = ({ slides, onReset, onExport, 
           </div>
         )}
 
-        {/* Centre placeholder in embed mode to keep layout balanced */}
-        {viewMode === 'embed' && exportResult && (
+        {/* Centre: open link for Google Slides modes */}
+        {viewMode === 'google' && initialPreviewResult && (
+          <a
+            href={initialPreviewResult.presentationUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-sm text-sky-400 hover:text-sky-300 underline underline-offset-2 transition-colors"
+          >
+            Open in Slides ↗
+          </a>
+        )}
+        {viewMode === 'exported' && exportResult && (
           <a
             href={exportResult.presentationUrl}
             target="_blank"
@@ -192,30 +246,40 @@ const Presentation: React.FC<PresentationProps> = ({ slides, onReset, onExport, 
             className={`font-bold py-2 px-5 rounded-xl transition-all duration-300 shadow-lg text-sm ${
               isExporting
                 ? 'bg-slate-700 text-slate-400 cursor-not-allowed'
-                : exportResult
-                ? 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-500/20'
-                : 'bg-amber-500 hover:bg-amber-400 text-white shadow-amber-500/20'
+                : 'bg-sky-600 hover:bg-sky-500 text-white shadow-sky-500/20'
             } disabled:bg-slate-700 disabled:text-slate-500 disabled:cursor-not-allowed`}
-            title={!isSignedIn ? 'Please sign in to export' : exportResult ? 'Re-export (will replace the preview file)' : 'Export to Google Slides'}
+            title={!isSignedIn ? 'Please sign in to export' : 'Save a copy to your Google Drive'}
           >
             {isExporting
               ? 'Exporting…'
               : exportResult
-              ? '↻ Re-export'
-              : 'Export to Google Slides'}
+              ? '✓ Exported'
+              : 'Export to My Drive'}
           </button>
           {exportResult && (
-            <span className="text-[11px] text-slate-500">
-              Re-export will update the same file
+            <span className="text-[11px] text-emerald-400">
+              ✓ Saved to your Drive
             </span>
           )}
         </div>
       </div>
 
-      {/* ── Error banner ── */}
+      {/* ── Export error banner ── */}
       {exportError && (
         <div className="mt-2 p-4 bg-red-900/40 border border-red-700/60 rounded-xl text-center w-full max-w-4xl">
           <p className="text-red-300 text-sm">{exportError}</p>
+        </div>
+      )}
+
+      {/* ── Google Slides preview error banner ── */}
+      {previewError && !initialPreviewResult && (
+        <div className="mt-2 p-3 bg-amber-900/30 border border-amber-700/50 rounded-xl w-full max-w-4xl flex items-start gap-3">
+          <svg className="w-4 h-4 text-amber-400 mt-0.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
+          </svg>
+          <p className="text-amber-300 text-xs leading-relaxed">
+            <span className="font-semibold">Google Slides preview unavailable:</span> {previewError}
+          </p>
         </div>
       )}
     </div>

@@ -6,6 +6,12 @@ import { getOrCreateSessionId, getStoredPreviewId, storePreviewId, clearStoredPr
 import TopicForm from './components/TopicForm';
 import Presentation from './components/Presentation';
 
+interface PresentationResult {
+  presentationId: string;
+  presentationUrl: string;
+  embedUrl: string;
+}
+
 const App: React.FC = () => {
   const [slides, setSlides] = useState<SlideContent[] | null>(null);
   const [templateId, setTemplateId] = useState<string>('');
@@ -13,6 +19,8 @@ const App: React.FC = () => {
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [isSignedIn, setIsSignedIn] = useState<boolean>(false);
+  const [previewResult, setPreviewResult] = useState<PresentationResult | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
 
   useEffect(() => {
     const initializeGapi = () => {
@@ -48,10 +56,16 @@ const App: React.FC = () => {
       setError('Please enter a topic.');
       return;
     }
+    if (!isSignedIn) {
+      setError('Please sign in to generate slides.');
+      return;
+    }
     setIsLoading(true);
     setError(null);
+    setPreviewError(null);
     setTemplateId(tid);
     setCurrentTopic(topic);
+    setPreviewResult(null);
     
     try {
       let layouts = [];
@@ -68,39 +82,55 @@ const App: React.FC = () => {
       
       const generatedSlides = await generateSlidesContent(topic, layouts);
       setSlides(generatedSlides);
+
+      // Immediately create a preview in Google Drive
+      const sessionId = getOrCreateSessionId();
+      const existingPreviewId = getStoredPreviewId() ?? undefined;
+      
+      try {
+        const result = await googleSlidesService.generatePreview(generatedSlides, tid, {
+          sessionId,
+          existingPreviewId,
+        });
+        
+        if (result?.presentationId) {
+          storePreviewId(result.presentationId);
+          setPreviewResult(result);
+        }
+      } catch (previewErr: any) {
+        const msg = previewErr?.result?.error?.message || previewErr?.message || 'Unknown error';
+        console.error('[preview] Failed to create preview:', msg, previewErr);
+        setPreviewError(msg);
+      }
     } catch (err) {
       console.error(err);
       setError('Failed to generate slides. Please try another topic or check your Template ID.');
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [isSignedIn]);
 
   const handleReset = () => {
     setSlides(null);
     setError(null);
+    setPreviewError(null);
     setIsLoading(false);
     setTemplateId('');
     setCurrentTopic('');
-    // Don't clear the preview ID — the next export in this session
-    // will override the same file on Drive.
+    setPreviewResult(null);
+    // Don't clear the preview ID — the next generation in this session
+    // will override the same preview file on Drive.
   };
   
   const handleExport = async (slidesToExport: SlideContent[]) => {
     if (!isSignedIn) {
       throw new Error("You must be signed in to export.");
     }
-    const sessionId = getOrCreateSessionId();
-    const existingPreviewId = getStoredPreviewId() ?? undefined;
 
-    const result = await googleSlidesService.createPresentation(slidesToExport, templateId, {
-      sessionId,
-      existingPreviewId,
+    // Export creates a NEW file in the user's Drive (not the preview file)
+    const result = await googleSlidesService.exportToGoogleDrive(slidesToExport, templateId, {
+      title: currentTopic ? `${currentTopic} (AI Generated)` : undefined,
     });
-
-    if (result?.presentationId) {
-      storePreviewId(result.presentationId);
-    }
 
     return result;
   };
@@ -170,7 +200,7 @@ const App: React.FC = () => {
                 </div>
             ) : slides ? (
                 <div className="w-full animate-in slide-in-from-bottom-8 fade-in duration-700">
-                    <Presentation slides={slides} onReset={handleReset} onExport={handleExport} isSignedIn={isSignedIn} />
+                    <Presentation slides={slides} onReset={handleReset} onExport={handleExport} isSignedIn={isSignedIn} previewResult={previewResult} previewError={previewError} />
                 </div>
             ) : (
                 <div className="animate-in zoom-in-95 fade-in duration-1000">

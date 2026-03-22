@@ -1,8 +1,8 @@
-import express, { Application } from 'express';
+import express from 'express';
 import cors from 'cors';
 import slidesRoutes from './routes/slides.routes';
 
-export const createApp = (): Application => {
+export const createApp = () => {
   const app = express();
 
   app.use(cors());

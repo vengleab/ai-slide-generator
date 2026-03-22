@@ -1,10 +1,10 @@
-import { Router, Request, Response } from 'express';
+import { Router } from 'express';
 import { generateSlides } from '../services/gemini.service';
 import type { TemplateLayout } from '../../shared/types';
 
 const router = Router();
 
-router.post('/', async (req: Request, res: Response) => {
+router.post('/', async (req, res) => {
   const { topic, layouts = [] }: { topic: string; layouts: TemplateLayout[] } = req.body;
 
   if (!topic || typeof topic !== 'string') {

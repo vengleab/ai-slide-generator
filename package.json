@@ -2,7 +2,6 @@
   "name": "ai-slide-generator",
   "private": true,
   "version": "0.0.0",
-  "type": "module",
   "scripts": {
     "dev": "concurrently -n api,vite -c cyan,magenta \"tsx watch src/server/index.ts\" \"vite\"",
     "dev:api": "tsx watch src/server/index.ts",
